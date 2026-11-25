@@ -12,6 +12,8 @@ from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 
 ORS_MATRIX_PAIR_LIMIT = 3500
 DEFAULT_ORS_CHUNK_SIZE = 50
+# api.openrouteservice.org was shut down in November 2026 and now returns 410.
+ORS_BASE_URL = "https://api.heigit.org/openrouteservice"
 DEFAULT_STOP_SERVICE_SECONDS = 15 * 60
 DEFAULT_TRUCK_PROFILE = "driving-hgv"
 VALID_TRUCK_ROUTE_MODES = frozenset({"local_delivery", "cross_city"})
@@ -131,7 +133,11 @@ def build_route_matrices_ors(
     ors_locations = [loc.to_ors() for loc in locations]
     distance_matrix = [[0] * n for _ in range(n)]
     duration_matrix = [[0] * n for _ in range(n)]
-    client = openrouteservice.Client(key=api_key, timeout=300)
+    client = openrouteservice.Client(
+        key=api_key,
+        base_url=ORS_BASE_URL,
+        timeout=300,
+    )
     routing_options = build_truck_routing_options(truck_route_mode)
 
     for src_start in range(0, n, chunk_size):
