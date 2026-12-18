@@ -16,12 +16,29 @@
     />
   </head>
 
-  <body>
-    <div id="spinnerContainer" class="spinner-container">
-      <div class="spinner"></div>
+  {% macro workflow_tabs(location) %}
+    <div class="tab-bar tab-bar--{{ location }}" role="tablist" aria-label="Address workflow"{% if location == 'sidebar' %} aria-orientation="vertical"{% endif %}>
+      {% for id, title, has_badge in [
+        ('convert', 'Convert Blob to Addresses', false),
+        ('plot', 'Plot Addresses on Map', true),
+        ('map', 'Map View', true),
+        ('optimize', 'Optimize Route', false),
+        ('results', 'Optimized Route Results', true)
+      ] %}
+        <button id="{{ location }}-tab-{{ id }}" type="button" class="tab{% if loop.first %} active{% endif %}"
+                data-tab="{{ id }}" role="tab" aria-controls="tab-{{ id }}"
+                aria-selected="{{ 'true' if loop.first else 'false' }}" tabindex="{{ 0 if loop.first else -1 }}">
+          {{ title }}
+          {% if has_badge %}<span class="tab-badge hidden" aria-hidden="true"></span>{% endif %}
+        </button>
+      {% endfor %}
     </div>
+  {% endmacro %}
 
-    <div id="appProgress" class="app-progress hidden" role="status" aria-live="polite" aria-atomic="true">
+  <body>
+    <div id="progressAnnouncement" class="visually-hidden" role="status"></div>
+
+    <div id="appProgress" class="app-progress hidden" aria-hidden="true">
       <div class="app-progress__header">
         <strong id="appProgressTitle">Working...</strong>
         <span id="appProgressElapsed">0s</span>
@@ -51,23 +68,7 @@
             </button>
           </div>
 
-          <nav class="tab-bar tab-bar--sidebar" role="tablist" aria-label="Main navigation">
-            <p class="sidebar-label">Tabs</p>
-            <button class="tab active" data-tab="convert" role="tab" aria-selected="true">Convert Blob to Addresses</button>
-            <button class="tab" data-tab="plot" role="tab" aria-selected="false">
-              Plot Addresses on Map
-              <span class="tab-badge hidden" aria-hidden="true"></span>
-            </button>
-            <button class="tab" data-tab="map" role="tab" aria-selected="false">
-              Map View
-              <span class="tab-badge hidden" aria-hidden="true"></span>
-            </button>
-            <button class="tab" data-tab="optimize" role="tab" aria-selected="false">Optimize Route</button>
-            <button class="tab" data-tab="results" role="tab" aria-selected="false">
-              Optimized Route Results
-              <span class="tab-badge hidden" aria-hidden="true"></span>
-            </button>
-          </nav>
+          {{ workflow_tabs('sidebar') }}
 
           <div class="sidebar-config">
             <p class="sidebar-label">API keys</p>
@@ -126,28 +127,13 @@
               <h1>Address Mapper</h1>
               <p class="app-subtitle">Extract, plot, and optimize address routes</p>
             </div>
-            <nav class="tab-bar tab-bar--header" role="tablist" aria-label="Main navigation">
-              <button class="tab active" data-tab="convert" role="tab" aria-selected="true">Convert Blob to Addresses</button>
-              <button class="tab" data-tab="plot" role="tab" aria-selected="false">
-                Plot Addresses on Map
-                <span class="tab-badge hidden" aria-hidden="true"></span>
-              </button>
-              <button class="tab" data-tab="map" role="tab" aria-selected="false">
-                Map View
-                <span class="tab-badge hidden" aria-hidden="true"></span>
-              </button>
-              <button class="tab" data-tab="optimize" role="tab" aria-selected="false">Optimize Route</button>
-              <button class="tab" data-tab="results" role="tab" aria-selected="false">
-                Optimized Route Results
-                <span class="tab-badge hidden" aria-hidden="true"></span>
-              </button>
-            </nav>
+            {{ workflow_tabs('header') }}
           </header>
 
-          <div class="workspace">
+          <main class="workspace">
             <div class="tab-panels">
           <!-- Convert -->
-          <section id="tab-convert" class="tab-panel active" role="tabpanel">
+          <section id="tab-convert" class="tab-panel active" role="tabpanel" aria-labelledby="header-tab-convert" tabindex="0">
             <div class="panel-card">
               <div class="panel-header">
                 <h2>Convert Blob to Addresses</h2>
@@ -160,63 +146,63 @@
               </div>
 
               <div class="panel-actions">
-                <button id="buttonSubmit" class="btn btn-primary" onclick="extractAddresses()">Convert</button>
-                <button id="clearBlobButton" class="btn btn-secondary" onclick="clearBlobInput()">Clear Input</button>
+                <button id="buttonSubmit" type="button" class="btn btn-primary">Convert</button>
+                <button id="clearBlobButton" type="button" class="btn btn-secondary">Clear Input</button>
               </div>
 
               <div id="convertOutputSection" class="panel-section output-section panel-section--grow hidden">
                 <div class="output-header">
                   <div>
-                    <label class="section-label" for="convertOutput">Extracted Addresses</label>
+                    <h3 id="convertOutputLabel" class="section-label">Extracted Addresses</h3>
                     <p id="convertOutputMeta" class="output-meta"></p>
                   </div>
-                  <button id="copyConvertOutput" type="button" class="btn btn-copy btn-sm" onclick="copyConvertOutput()">Copy</button>
+                  <button id="copyConvertOutput" type="button" class="btn btn-copy btn-sm">Copy</button>
                 </div>
-                <div id="convertOutput" class="convert-output-scroll results-output" tabindex="0" role="region" aria-label="Extracted addresses"></div>
+                <div id="convertOutput" class="convert-output-scroll results-output" tabindex="0" role="region" aria-labelledby="convertOutputLabel"></div>
               </div>
             </div>
           </section>
 
           <!-- Plot -->
-          <section id="tab-plot" class="tab-panel" role="tabpanel">
+          <section id="tab-plot" class="tab-panel" role="tabpanel" aria-labelledby="header-tab-plot" tabindex="0" hidden>
             <div class="panel-card">
               <div class="panel-header">
                 <h2>Plot Addresses on Map</h2>
-                <p class="panel-hint">One address per line in sanitized format: <em>street address, city, ST ZIP</em> (example: <em>2249 Washington Ave, Bronx, NY 10456</em>). Use Convert Blob to Addresses to prepare input.</p>
+                <p id="plotAddressHint" class="panel-hint">One address per line in sanitized format: <em>street address, city, ST ZIP</em> (example: <em>2249 Washington Ave, Bronx, NY 10456</em>). Use Convert Blob to Addresses to prepare input.</p>
               </div>
 
               <div class="panel-section panel-section--grow">
                 <div id="plotResultBanner" class="result-banner hidden"></div>
                 <label class="section-label" for="addressInput">Addresses</label>
-                <textarea id="addressInput" rows="10" placeholder="2249 Washington Ave, Bronx, NY 10456"></textarea>
+                <textarea id="addressInput" aria-describedby="plotAddressHint" rows="10" placeholder="2249 Washington Ave, Bronx, NY 10456"></textarea>
               </div>
 
               <div class="panel-actions">
-                <button id="addressSubmit" class="btn btn-primary" onclick="geocodeAddresses()">Plot</button>
-                <button id="clearAddressButton" class="btn btn-secondary" onclick="clearAddressInput()">Clear Input</button>
+                <button id="addressSubmit" type="button" class="btn btn-primary">Plot</button>
+                <button id="clearAddressButton" type="button" class="btn btn-secondary">Clear Input</button>
               </div>
             </div>
           </section>
 
           <!-- Map -->
-          <section id="tab-map" class="tab-panel" role="tabpanel">
+          <section id="tab-map" class="tab-panel" role="tabpanel" aria-labelledby="header-tab-map" tabindex="0" hidden>
             <div class="panel-card">
               <div class="panel-header panel-header--row">
                 <div>
                   <h2>Map View</h2>
                   <p id="mapEmptyHint" class="panel-hint">Plot addresses from the Plot Addresses on Map tab to see them here.</p>
                 </div>
-                <button id="clearMapButton" class="btn btn-danger btn-sm hidden" onclick="clearMap()">Clear Map</button>
+                <button id="clearMapButton" type="button" class="btn btn-danger btn-sm hidden">Clear Map</button>
               </div>
 
               <div class="panel-section panel-section--flush">
-                <div id="map"></div>
+                <div id="map" role="region" aria-label="Plotted addresses map"></div>
               </div>
             </div>
           </section>
 
           <!-- Optimize -->
-          <section id="tab-optimize" class="tab-panel" role="tabpanel">
+          <section id="tab-optimize" class="tab-panel" role="tabpanel" aria-labelledby="header-tab-optimize" tabindex="0" hidden>
             <div class="panel-card panel-card--form">
               <div class="panel-header">
                 <h2>Optimize Route</h2>
@@ -251,7 +237,7 @@
                   </div>
                 </div>
                 <div class="section-label-row">
-                  <label class="section-label" for="routeCapacitySummary">Assignment summary</label>
+                  <h4 class="section-label">Assignment summary</h4>
                   <p class="field-hint">Enter start, end, and at least one stop address.</p>
                 </div>
                 <p id="routeCapacitySummary" class="route-capacity-summary" aria-live="polite">Add stop addresses to see assignment status.</p>
@@ -282,20 +268,20 @@
                 <div id="optimizeResultBanner" class="result-banner hidden"></div>
                 <div class="section-label-row">
                   <label class="section-label" for="optimizeInput">Stops</label>
-                  <p class="field-hint">One stop address per line. These are split across routes.</p>
+                  <p id="optimizeStopsHint" class="field-hint">One stop address per line. These are split across routes.</p>
                 </div>
-                <textarea id="optimizeInput" rows="8" placeholder="100 Grand Concourse, Bronx, NY 10451&#10;450 East 169th Street, Bronx, NY 10456"></textarea>
+                <textarea id="optimizeInput" aria-describedby="optimizeStopsHint" rows="8" placeholder="100 Grand Concourse, Bronx, NY 10451&#10;450 East 169th Street, Bronx, NY 10456"></textarea>
               </div>
 
               <div class="panel-actions panel-actions--end">
-                <button id="optimizeSubmit" class="btn btn-primary" onclick="optimizeRoute()">Optimize</button>
-                <button id="clearOptimizeButton" class="btn btn-secondary" onclick="clearOptimizeInput()">Clear Input</button>
+                <button id="optimizeSubmit" type="button" class="btn btn-primary">Optimize</button>
+                <button id="clearOptimizeButton" type="button" class="btn btn-secondary">Clear Input</button>
               </div>
             </div>
           </section>
 
           <!-- Results -->
-          <section id="tab-results" class="tab-panel" role="tabpanel">
+          <section id="tab-results" class="tab-panel" role="tabpanel" aria-labelledby="header-tab-results" tabindex="0" hidden>
             <div class="panel-card panel-card--results">
               <div class="panel-header">
                 <h2>Optimized Route Results</h2>
@@ -308,13 +294,12 @@
 
               <div id="optimizeResultsMapSection" class="panel-section panel-section--flush results-map-section hidden">
                 <div class="results-map-header">
-                  <label class="section-label">Route Map</label>
+                  <h3 class="section-label">Route Map</h3>
                   <div class="results-map-header-actions">
                     <button
                       id="flipOptimizeOrderButton"
                       type="button"
                       class="btn btn-secondary btn-small"
-                      onclick="flipOptimizeRouteOrder()"
                       title="Reverse stop order on every route (1 becomes last, last becomes 1). Start and end stay the same."
                       hidden
                     >
@@ -324,7 +309,6 @@
                       id="expandOptimizeMapButton"
                       type="button"
                       class="btn btn-secondary btn-small"
-                      onclick="toggleOptimizeMapExpanded()"
                     >
                       Expand Map
                     </button>
@@ -342,25 +326,26 @@
                         id="optimizeResultsMapResizeHandle"
                         class="results-map-resize-handle"
                         role="separator"
+                        tabindex="0"
+                        aria-controls="optimizeResultsMap"
                         aria-orientation="horizontal"
-                        aria-label="Drag to resize map height"
-                        title="Drag to resize map"
+                        aria-label="Route map height"
                       >
                         <span class="results-map-resize-handle__bar" aria-hidden="true"></span>
                       </div>
                     </div>
                     <p class="field-hint results-map-resize-hint">
-                      Drag the handle below the map to resize it.
+                      Drag the handle or use the Up and Down arrow keys to resize the map.
                     </p>
                   </div>
                   <div class="results-list-column">
-                    <label class="section-label" for="optimizeOutput">Optimized Routes</label>
+                    <h3 id="optimizeOutputLabel" class="section-label">Optimized Routes</h3>
                     <div
                       id="optimizeOutput"
                       class="results-route-list hidden"
                       tabindex="0"
                       role="region"
-                      aria-label="Optimized route stops"
+                      aria-labelledby="optimizeOutputLabel"
                     ></div>
                   </div>
                 </div>
@@ -368,11 +353,11 @@
             </div>
           </section>
             </div>
-          </div>
+          </main>
         </div>
       </div>
     </div>
 
-    <script src="{{ url_for('static', filename='app.js') }}"></script>
+    <script defer nonce="{{ g.csp_nonce }}" src="{{ url_for('static', filename='app.js') }}"></script>
   </body>
 </html>

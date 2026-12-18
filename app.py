@@ -4,10 +4,9 @@ from routes.index_routes import index_bp
 from routes.optimize_routes import optimize_bp
 
 from dotenv import load_dotenv
-from flask import Flask
+from flask import Flask, g
 from flask_cors import CORS
-import json
-import os
+from secrets import token_urlsafe
 
 # Load environment variables from .env
 load_dotenv()
@@ -18,20 +17,25 @@ app = Flask(__name__)
 # Configure CORS for security
 CORS(app, origins=["http://localhost:5001", "http://127.0.0.1:5001"])
 
+
+@app.before_request
+def create_csp_nonce():
+    g.csp_nonce = token_urlsafe(24)
+
+
 # Add security headers
 @app.after_request
 def after_request(response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'DENY'
-    response.headers['X-XSS-Protection'] = '1; mode=block'
     response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
     response.headers['Content-Security-Policy'] = (
-        "default-src 'self' https://maps.googleapis.com https://api.openai.com; "
-        "script-src 'self' 'unsafe-inline' https://maps.googleapis.com; "
+        "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; "
+        f"script-src 'nonce-{g.csp_nonce}' 'strict-dynamic' 'self' https://maps.googleapis.com; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' data: https://fonts.gstatic.com https://maps.gstatic.com; "
         "img-src 'self' data: https://maps.gstatic.com https://maps.googleapis.com; "
-        "connect-src 'self' https://maps.googleapis.com https://api.openai.com"
+        "connect-src 'self' https://maps.googleapis.com"
     )
     return response
 

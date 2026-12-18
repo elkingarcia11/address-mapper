@@ -1,7 +1,6 @@
 let map;
 let activeInfoWindow = null;
-let mapInitialized = false;
-let googleMapsLoaded = false;
+let googleMapsLoadPromise;
 let markers = [];
 let optimizeResultsMap = null;
 let optimizeRouteOverlays = [];
@@ -62,6 +61,7 @@ function showProgress({ title, message, estimateSeconds = 30, steps = [] }) {
 
   titleEl.textContent = title;
   messageEl.textContent = message;
+  document.getElementById("progressAnnouncement").textContent = `${title}. ${message}`;
   elapsedEl.textContent = "0s";
   barEl.style.width = "0%";
   panel.classList.remove("hidden");
@@ -96,7 +96,7 @@ function showProgress({ title, message, estimateSeconds = 30, steps = [] }) {
       );
       if (nextIndex !== progressContext.stepIndex) {
         progressContext.stepIndex = nextIndex;
-        messageEl.textContent = progressContext.steps[nextIndex];
+        updateProgressMessage(progressContext.steps[nextIndex]);
       }
     }
   }, 250);
@@ -104,6 +104,7 @@ function showProgress({ title, message, estimateSeconds = 30, steps = [] }) {
 
 function updateProgressMessage(message) {
   document.getElementById("appProgressMessage").textContent = message;
+  document.getElementById("progressAnnouncement").textContent = message;
 }
 
 function completeProgress(message) {
@@ -150,115 +151,92 @@ const API_KEY_CONFIG = {
 };
 
 const SIDEBAR_COLLAPSED_KEY = "addressMapper.sidebarCollapsed";
-const MOBILE_BREAKPOINT = 860;
+const mobileLayout = window.matchMedia("(max-width: 860px)");
+let desktopSidebarCollapsed = false;
 
-function isMobileLayout() {
-  return window.innerWidth <= MOBILE_BREAKPOINT;
+function updateSidebar() {
+  const shell = document.querySelector(".app-shell");
+  const sidebar = document.getElementById("appSidebar");
+  const mobileOpen = mobileLayout.matches && shell.classList.contains("sidebar-open");
+  const expanded = mobileLayout.matches ? mobileOpen : !desktopSidebarCollapsed;
+  shell.classList.toggle("sidebar-open", mobileOpen);
+  shell.classList.toggle("sidebar-collapsed", !mobileLayout.matches && !expanded);
+  sidebar.inert = !expanded;
+  document.querySelector(".app-main").inert = mobileOpen;
+  document.getElementById("sidebarBackdrop").hidden = !mobileOpen;
+  document.getElementById("sidebarToggle").setAttribute("aria-expanded", String(expanded));
 }
 
-function getAppShell() {
-  return document.querySelector(".app-shell");
-}
-
-function updateSidebarToggleAria(expanded) {
-  const toggle = document.getElementById("sidebarToggle");
-  if (toggle) {
-    toggle.setAttribute("aria-expanded", String(expanded));
+function setDesktopSidebarCollapsed(collapsed) {
+  desktopSidebarCollapsed = collapsed;
+  try {
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
+  } catch {
+    // The sidebar still works when browser storage is unavailable.
   }
+  updateSidebar();
 }
 
 function openSidebar() {
-  const shell = getAppShell();
-  if (!shell) {
-    return;
+  if (mobileLayout.matches) {
+    document.querySelector(".app-shell").classList.add("sidebar-open");
+    updateSidebar();
+    document.querySelector(".tab-bar--sidebar [aria-selected='true']").focus();
+  } else {
+    setDesktopSidebarCollapsed(false);
+    document.getElementById("sidebarCollapse").focus();
   }
-
-  if (isMobileLayout()) {
-    shell.classList.add("sidebar-open");
-    const backdrop = document.getElementById("sidebarBackdrop");
-    if (backdrop) {
-      backdrop.hidden = false;
-    }
-    updateSidebarToggleAria(true);
-    return;
-  }
-
-  shell.classList.remove("sidebar-collapsed");
-  localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "false");
-  updateSidebarToggleAria(true);
 }
 
-function closeMobileSidebar() {
-  const shell = getAppShell();
-  if (!shell || !isMobileLayout()) {
+function closeMobileSidebar({ restoreFocus = true } = {}) {
+  const shell = document.querySelector(".app-shell");
+  if (!shell.classList.contains("sidebar-open")) {
     return;
   }
 
   shell.classList.remove("sidebar-open");
-  const backdrop = document.getElementById("sidebarBackdrop");
-  if (backdrop) {
-    backdrop.hidden = true;
+  updateSidebar();
+  if (restoreFocus) {
+    document.getElementById("sidebarToggle").focus();
   }
-  updateSidebarToggleAria(false);
 }
 
 function openConfigSection(sectionName) {
   openSidebar();
-  const section = document.querySelector(
-    `[data-config-section="${sectionName}"]`
-  );
-  if (section) {
-    section.open = true;
-  }
+  document.querySelector(`[data-config-section="${sectionName}"]`).open = true;
 }
 
 function initSidebar() {
-  const shell = getAppShell();
+  const sidebar = document.getElementById("appSidebar");
   const toggle = document.getElementById("sidebarToggle");
   const collapse = document.getElementById("sidebarCollapse");
   const backdrop = document.getElementById("sidebarBackdrop");
 
-  if (!shell || !toggle) {
-    return;
+  try {
+    desktopSidebarCollapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  } catch {
+    // Use the default expanded desktop layout.
   }
-
-  if (isMobileLayout()) {
-    updateSidebarToggleAria(false);
-  } else {
-    const collapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
-    shell.classList.toggle("sidebar-collapsed", collapsed);
-    updateSidebarToggleAria(!collapsed);
-  }
+  updateSidebar();
 
   toggle.addEventListener("click", () => {
-    if (isMobileLayout()) {
-      const willOpen = !shell.classList.contains("sidebar-open");
-      shell.classList.toggle("sidebar-open", willOpen);
-      if (backdrop) {
-        backdrop.hidden = !willOpen;
-      }
-      updateSidebarToggleAria(willOpen);
-      return;
+    if (mobileLayout.matches || desktopSidebarCollapsed) {
+      openSidebar();
+    } else {
+      setDesktopSidebarCollapsed(true);
     }
-
-    const willExpand = shell.classList.contains("sidebar-collapsed");
-    shell.classList.toggle("sidebar-collapsed", !willExpand);
-    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(!willExpand));
-    updateSidebarToggleAria(willExpand);
   });
 
-  collapse?.addEventListener("click", () => {
-    if (isMobileLayout()) {
+  collapse.addEventListener("click", () => {
+    if (mobileLayout.matches) {
       closeMobileSidebar();
-      return;
+    } else {
+      setDesktopSidebarCollapsed(true);
+      toggle.focus();
     }
-
-    shell.classList.add("sidebar-collapsed");
-    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "true");
-    updateSidebarToggleAria(false);
   });
 
-  backdrop?.addEventListener("click", closeMobileSidebar);
+  backdrop.addEventListener("click", () => closeMobileSidebar());
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
@@ -266,24 +244,16 @@ function initSidebar() {
     }
   });
 
-  window.addEventListener("resize", () => {
-    if (isMobileLayout()) {
-      shell.classList.remove("sidebar-collapsed");
-      shell.classList.remove("sidebar-open");
-      if (backdrop) {
-        backdrop.hidden = true;
-      }
-      updateSidebarToggleAria(false);
-      return;
+  mobileLayout.addEventListener("change", () => {
+    const focused = document.activeElement;
+    updateSidebar();
+    updateTabPanelLabels();
+    if ((sidebar.inert && sidebar.contains(focused)) ||
+        (mobileLayout.matches && focused.closest(".tab-bar--header"))) {
+      toggle.focus();
+    } else if (!mobileLayout.matches && focused.closest(".tab-bar--sidebar")) {
+      document.querySelector(".tab-bar--header [aria-selected='true']").focus();
     }
-
-    shell.classList.remove("sidebar-open");
-    if (backdrop) {
-      backdrop.hidden = true;
-    }
-    const collapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
-    shell.classList.toggle("sidebar-collapsed", collapsed);
-    updateSidebarToggleAria(!collapsed);
   });
 }
 
@@ -456,18 +426,73 @@ function validateApiKeys(requiredKeys = []) {
   return true;
 }
 
-function switchTab(tabId) {
+function updateTabPanelLabels() {
+  const location = mobileLayout.matches ? "sidebar" : "header";
+  document.querySelectorAll(".tab-panel").forEach((panel) => {
+    panel.setAttribute("aria-labelledby", `${location}-${panel.id}`);
+  });
+}
+
+function initTabs() {
+  updateTabPanelLabels();
+
+  document.querySelectorAll(".tab-bar").forEach((tabList) => {
+    const tabs = [...tabList.querySelectorAll(".tab")];
+    const vertical = tabList.getAttribute("aria-orientation") === "vertical";
+    const previous = vertical ? "ArrowUp" : "ArrowLeft";
+    const next = vertical ? "ArrowDown" : "ArrowRight";
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => switchTab(tab.dataset.tab, {
+        focusPanel: vertical,
+      }));
+      tab.addEventListener("keydown", (event) => {
+        const targets = {
+          [previous]: (index - 1 + tabs.length) % tabs.length,
+          [next]: (index + 1) % tabs.length,
+          Home: 0,
+          End: tabs.length - 1,
+        };
+        if (!Object.hasOwn(targets, event.key)) {
+          return;
+        }
+        event.preventDefault();
+        tabs.forEach((item) => { item.tabIndex = -1; });
+        const target = tabs[targets[event.key]];
+        target.tabIndex = 0;
+        target.focus();
+      });
+    });
+
+    tabList.addEventListener("focusout", (event) => {
+      if (!tabList.contains(event.relatedTarget)) {
+        tabs.forEach((tab) => { tab.tabIndex = tab.dataset.tab === activeTab ? 0 : -1; });
+      }
+    });
+  });
+}
+
+function switchTab(tabId, { focusPanel = false } = {}) {
   activeTab = tabId;
 
   document.querySelectorAll(".tab").forEach((tab) => {
     const isActive = tab.dataset.tab === tabId;
     tab.classList.toggle("active", isActive);
-    tab.setAttribute("aria-selected", isActive ? "true" : "false");
+    tab.setAttribute("aria-selected", String(isActive));
+    tab.tabIndex = isActive ? 0 : -1;
   });
 
+  const targetPanel = document.getElementById(`tab-${tabId}`);
   document.querySelectorAll(".tab-panel").forEach((panel) => {
-    panel.classList.toggle("active", panel.id === `tab-${tabId}`);
+    const isActive = panel === targetPanel;
+    panel.classList.toggle("active", isActive);
+    panel.hidden = !isActive;
   });
+
+  closeMobileSidebar({ restoreFocus: !focusPanel });
+  if (focusPanel) {
+    targetPanel.focus();
+  }
 
   if (tabId === "map" && map) {
     google.maps.event.trigger(map, "resize");
@@ -492,7 +517,6 @@ function switchTab(tabId) {
   }
 
   clearTabBadge(tabId);
-  closeMobileSidebar();
 }
 
 function setTabBadge(tabId) {
@@ -517,15 +541,12 @@ function showResultBanner(bannerId, message, targetTabId) {
     return;
   }
 
-  banner.innerHTML = "";
-  banner.appendChild(document.createTextNode(message + " "));
-
   const link = document.createElement("button");
   link.type = "button";
   link.className = "tab-link";
   link.textContent = `Go to ${TAB_LABELS[targetTabId]} tab`;
-  link.addEventListener("click", () => switchTab(targetTabId));
-  banner.appendChild(link);
+  link.addEventListener("click", () => switchTab(targetTabId, { focusPanel: true }));
+  banner.replaceChildren(message + " ", link);
 
   banner.classList.remove("hidden");
   setTabBadge(targetTabId);
@@ -535,54 +556,54 @@ function hideResultBanner(bannerId) {
   const banner = document.getElementById(bannerId);
   if (banner) {
     banner.classList.add("hidden");
-    banner.innerHTML = "";
+    banner.replaceChildren();
   }
 }
 
 function loadGoogleMapsIfNeeded() {
-  return new Promise((resolve, reject) => {
-    if (!validateApiKeys(["googleMapsJs"])) {
-      reject(new Error("Google Maps JavaScript API key is required"));
-      return;
-    }
+  if (googleMapsLoadPromise) {
+    return googleMapsLoadPromise;
+  }
 
-    if (googleMapsLoaded) {
-      resolve();
-      return;
-    }
+  if (!validateApiKeys(["googleMapsJs"])) {
+    return Promise.reject(new Error("Google Maps JavaScript API key is required"));
+  }
 
-    const apiKeys = getApiKeys();
+  const url = new URL("https://maps.googleapis.com/maps/api/js");
+  url.search = new URLSearchParams({
+    key: getApiKeys().googleMapsJs,
+    callback: "initMapCallback",
+    loading: "async",
+  });
 
-    window.initMapCallback = function () {
-      initMap();
-      resolve();
-    };
-
+  googleMapsLoadPromise = new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKeys.googleMapsJs}&callback=initMapCallback`;
+    script.src = url.href;
     script.async = true;
-    script.defer = true;
-    script.onerror = function () {
+    script.addEventListener("error", () => {
+      script.remove();
+      delete window.initMapCallback;
       reject(new Error("Failed to load Google Maps. Please check your API key."));
+    }, { once: true });
+
+    window.initMapCallback = () => {
+      delete window.initMapCallback;
+      try {
+        map = new google.maps.Map(document.getElementById("map"), getBaseMapOptions());
+        resolve();
+      } catch (error) {
+        script.remove();
+        reject(error);
+      }
     };
 
     document.head.appendChild(script);
-    googleMapsLoaded = true;
+  }).catch((error) => {
+    googleMapsLoadPromise = undefined;
+    throw error;
   });
-}
 
-function initMap() {
-  const mapElement = document.getElementById("map");
-  const spinnerContainer = document.getElementById("spinnerContainer");
-
-  map = new google.maps.Map(mapElement, getBaseMapOptions());
-
-  google.maps.event.addListenerOnce(map, "idle", () => {
-    mapInitialized = true;
-    if (mapElement.style.display === "block") {
-      spinnerContainer.style.display = "none";
-    }
-  });
+  return googleMapsLoadPromise;
 }
 
 function getBaseMapOptions() {
@@ -629,14 +650,14 @@ function clearOptimizeResultsMap() {
     mapSection.classList.add("hidden");
   }
   if (legend) {
-    legend.innerHTML = "";
+    legend.replaceChildren();
   }
   if (hint) {
     hint.classList.add("hidden");
   }
 }
 
-const OPTIMIZE_MAP_MIN_HEIGHT = 360;
+const OPTIMIZE_MAP_MIN_HEIGHT = 240;
 
 function getOptimizeResultsMapLayout() {
   return document.querySelector(".results-map-layout");
@@ -818,18 +839,34 @@ function initOptimizeResultsMapResize() {
   });
 
   handle.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") {
+    const keys = ["ArrowUp", "ArrowDown", "Home", "End"];
+    if (!keys.includes(event.key)) {
       return;
     }
     event.preventDefault();
     const current = mapElement.getBoundingClientRect().height;
     const step = event.shiftKey ? 48 : 24;
-    setOptimizeResultsMapHeight(
-      event.key === "ArrowUp" ? current - step : current + step
-    );
+    const heights = {
+      ArrowUp: current - step,
+      ArrowDown: current + step,
+      Home: OPTIMIZE_MAP_MIN_HEIGHT,
+      End: getOptimizeMapMaxHeight(),
+    };
+    setOptimizeResultsMapHeight(heights[event.key]);
   });
 
-  handle.tabIndex = 0;
+  const updateResizeHandle = () => {
+    const height = Math.round(mapElement.getBoundingClientRect().height);
+    const min = Math.min(height || OPTIMIZE_MAP_MIN_HEIGHT, OPTIMIZE_MAP_MIN_HEIGHT);
+    const max = Math.max(height, getOptimizeMapMaxHeight());
+    handle.setAttribute("aria-valuemin", String(min));
+    handle.setAttribute("aria-valuemax", String(max));
+    handle.setAttribute("aria-valuenow", String(height || min));
+    handle.setAttribute("aria-valuetext", `${height || min} pixels`);
+  };
+  updateResizeHandle();
+  new ResizeObserver(updateResizeHandle).observe(mapElement);
+  window.addEventListener("resize", updateResizeHandle);
 }
 
 function buildNumberedRouteMarkerIcon(color, scale = 16) {
@@ -925,7 +962,7 @@ async function renderOptimizedRoutesMap(data) {
   mapSection.classList.remove("hidden");
   renderOptimizeResultsLegend(data);
 
-  if (!validateApiKeys(["googleMapsJs"])) {
+  if (!getApiKeys().googleMapsJs) {
     if (mapHint) {
       mapHint.classList.remove("hidden");
     }
@@ -1423,7 +1460,7 @@ function flipOptimizeRouteOrder() {
     route_order_flipped: !lastOptimizeResults.route_order_flipped,
     routes: lastOptimizeResults.routes.map((route) => ({
       ...route,
-      ordered_stop_labels: [...(route.ordered_stop_labels || [])].reverse(),
+      ordered_stop_labels: (route.ordered_stop_labels || []).toReversed(),
       ordered_locations: reverseRouteMiddle(route.ordered_locations),
       ordered_coordinates: reverseRouteMiddle(route.ordered_coordinates),
     })),
@@ -1513,7 +1550,6 @@ async function geocodeAddresses() {
 
   const apiKeys = getApiKeys();
   const mapElement = document.getElementById("map");
-  const spinnerContainer = document.getElementById("spinnerContainer");
 
   showProgress({
     title: "Plotting addresses",
@@ -1525,9 +1561,7 @@ async function geocodeAddresses() {
 
   try {
     if (!map) {
-      spinnerContainer.style.display = "flex";
       await loadGoogleMapsIfNeeded();
-      spinnerContainer.style.display = "none";
     }
 
     updateProgressMessage("Geocoding addresses...");
@@ -1581,9 +1615,9 @@ async function geocodeAddresses() {
         map.setCenter({ lat: result.latitude, lng: result.longitude });
       }
 
-      const infoWindow = new google.maps.InfoWindow({
-        content: result.address,
-      });
+      const content = document.createElement("span");
+      content.textContent = result.address;
+      const infoWindow = new google.maps.InfoWindow({ content });
 
       marker.addListener("click", () => {
         if (activeInfoWindow) {
@@ -1606,22 +1640,13 @@ async function geocodeAddresses() {
     document.getElementById("mapEmptyHint").classList.add("hidden");
     document.getElementById("clearMapButton").classList.remove("hidden");
 
-    switchTab("map");
-    if (map) {
-      google.maps.event.trigger(map, "resize");
-      if (markers.length > 0) {
-        const bounds = new google.maps.LatLngBounds();
-        markers.forEach((marker) => bounds.extend(marker.getPosition()));
-        map.fitBounds(bounds);
-      }
-    }
+    switchTab("map", { focusPanel: true });
 
     completeProgress("Addresses plotted on map.");
   } catch (error) {
     console.error("Failed to geocode addresses:", error);
     alert(`Error: ${error.message}`);
   } finally {
-    spinnerContainer.style.display = "none";
     hideProgress();
     setButtonLoading("addressSubmit", false);
   }
@@ -1706,7 +1731,7 @@ function renderRouteCapacityInputs() {
   numRoutesInput.value = String(numRoutes);
 
   if (splitMode === "balanced_duration") {
-    container.innerHTML = "";
+    container.replaceChildren();
     updateRouteCapacitySummary();
     return;
   }
@@ -1719,7 +1744,7 @@ function renderRouteCapacityInputs() {
       ? existingValues
       : distributeStopsEvenly(totalStops, numRoutes);
 
-  container.innerHTML = "";
+  container.replaceChildren();
 
   for (let routeIndex = 0; routeIndex < numRoutes; routeIndex += 1) {
     const field = document.createElement("div");
@@ -1843,14 +1868,16 @@ function updateButtonStates() {
 }
 
 function clearBlobInput() {
-  document.getElementById("blobInput").value = "";
-  document.getElementById("convertOutput").innerHTML = "";
+  const input = document.getElementById("blobInput");
+  input.value = "";
+  document.getElementById("convertOutput").replaceChildren();
   document.getElementById("convertOutputMeta").textContent = "";
   document.getElementById("convertOutputSection").classList.add("hidden");
   const copyBtn = document.getElementById("copyConvertOutput");
   copyBtn.textContent = "Copy";
   copyBtn.classList.remove("btn-copy--success");
   updateButtonStates();
+  input.focus();
 }
 
 async function copyConvertOutput() {
@@ -1881,15 +1908,16 @@ async function copyConvertOutput() {
 }
 
 function clearOptimizeInput() {
+  const startInput = document.getElementById("optimizeStartInput");
   document.getElementById("optimizeInput").value = "";
-  document.getElementById("optimizeStartInput").value = "";
+  startInput.value = "";
   document.getElementById("optimizeEndInput").value = "";
   document.getElementById("optimizeEndSameAsStart").checked = true;
   syncOptimizeEndFromStart();
   document.getElementById("numRoutes").value = "2";
   document.getElementById("splitMode").value = "balanced_duration";
   renderRouteCapacityInputs();
-  document.getElementById("optimizeOutput").innerHTML = "";
+  document.getElementById("optimizeOutput").replaceChildren();
   document.getElementById("optimizeDistance").textContent = "";
   document.getElementById("optimizeDistance").classList.add("hidden");
   document.getElementById("optimizeOutput").classList.add("hidden");
@@ -1902,12 +1930,15 @@ function clearOptimizeInput() {
   clearTabBadge("results");
   savePersistedSettings();
   updateButtonStates();
+  startInput.focus();
 }
 
 function clearAddressInput() {
-  document.getElementById("addressInput").value = "";
+  const input = document.getElementById("addressInput");
+  input.value = "";
   hideResultBanner("plotResultBanner");
   updateButtonStates();
+  input.focus();
 }
 
 function clearMap() {
@@ -1926,6 +1957,7 @@ function clearMap() {
   document.getElementById("clearMapButton").classList.add("hidden");
   hideResultBanner("plotResultBanner");
   clearTabBadge("map");
+  document.getElementById("tab-map").focus();
 }
 
 function initPasswordVisibilityToggles() {
@@ -1983,10 +2015,23 @@ document.addEventListener("DOMContentLoaded", function () {
   const numRoutesInput = document.getElementById("numRoutes");
   const splitModeInput = document.getElementById("splitMode");
 
-  document.querySelectorAll(".tab").forEach((tab) => {
-    tab.addEventListener("click", () => switchTab(tab.dataset.tab));
+  const buttonActions = {
+    buttonSubmit: extractAddresses,
+    clearBlobButton: clearBlobInput,
+    copyConvertOutput,
+    addressSubmit: geocodeAddresses,
+    clearAddressButton: clearAddressInput,
+    clearMapButton: clearMap,
+    optimizeSubmit: optimizeRoute,
+    clearOptimizeButton: clearOptimizeInput,
+    flipOptimizeOrderButton: flipOptimizeRouteOrder,
+    expandOptimizeMapButton: toggleOptimizeMapExpanded,
+  };
+  Object.entries(buttonActions).forEach(([id, action]) => {
+    document.getElementById(id).addEventListener("click", action);
   });
 
+  initTabs();
   initSidebar();
   initPasswordVisibilityToggles();
   loadPersistedSettings();
@@ -2008,35 +2053,18 @@ document.addEventListener("DOMContentLoaded", function () {
   });
 
   addressInput.addEventListener("input", updateButtonStates);
-  addressInput.addEventListener("paste", () => setTimeout(updateButtonStates, 0));
 
   blobInput.addEventListener("input", updateButtonStates);
-  blobInput.addEventListener("paste", () => setTimeout(updateButtonStates, 0));
 
   optimizeInput.addEventListener("input", () => {
     renderRouteCapacityInputs();
     updateButtonStates();
   });
-  optimizeInput.addEventListener("paste", () => {
-    setTimeout(() => {
-      renderRouteCapacityInputs();
-      updateButtonStates();
-    }, 0);
-  });
 
   optimizeStartInput.addEventListener("input", syncOptimizeEndFromStart);
-  optimizeStartInput.addEventListener("paste", () => {
-    setTimeout(syncOptimizeEndFromStart, 0);
-  });
   optimizeEndInput.addEventListener("input", () => {
     updateRouteCapacitySummary();
     updateButtonStates();
-  });
-  optimizeEndInput.addEventListener("paste", () => {
-    setTimeout(() => {
-      updateRouteCapacitySummary();
-      updateButtonStates();
-    }, 0);
   });
   optimizeEndSameAsStart.addEventListener("change", syncOptimizeEndFromStart);
 
